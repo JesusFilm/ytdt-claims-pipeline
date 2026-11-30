@@ -12,7 +12,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 
-const { pruneExportRuns, sweepUploads } = require('../src/lib/retention');
+const { pruneExportRuns, sweepUploads, isRunFolder } = require('../src/lib/retention');
 
 const tests = [];
 const test = (name, fn) => tests.push([name, fn]);
@@ -68,18 +68,50 @@ test('the protected folder survives however old it is', async () => {
 });
 
 test('a legacy label folder is ranked by its mtime, not its name', async () => {
+  // The production format, so the legacy names on disk are recognised as run
+  // folders here the way they are on the VM.
+  process.env.EXPORT_FOLDER_NAME_FORMAT = 'MMM d yyyy hh:mm:ss a';
   const base = tempDir();
   // 'Nov 6 2026...' sorts before every '2026...' name, so a name sort would
   // delete it first even though it is the newest folder here.
-  const legacy = makeRun(base, 'Nov 6 2026 03-00-00 PM', 0);
+  const legacy = makeRun(base, 'Nov 6 2026 03:00:00 PM', 0);
+  const older = makeRun(base, 'Aug 12 2026 09:51:43 PM', 100);
   makeRun(base, '20261101120000', 10);
-  makeRun(base, '20261102120000', 9);
 
   await pruneExportRuns({ baseDir: base, keep: 1 });
 
   assert.ok(fs.existsSync(legacy), 'the newest folder must survive whatever it is called');
+  assert.ok(!fs.existsSync(older), 'an old legacy folder is still ours to prune');
   assert.strictEqual(fs.readdirSync(base).length, 1);
+  delete process.env.EXPORT_FOLDER_NAME_FORMAT;
   fs.rmSync(base, { recursive: true, force: true });
+});
+
+test('the daily ingest tree is not a run folder and is never pruned', async () => {
+  const base = tempDir();
+  // claimsIngest writes to data/exports/claims-ingest/<run>, so this sits in
+  // the same directory as the run folders. Deleting it would take every day
+  // of ingest exports with it.
+  const ingest = path.join(base, 'claims-ingest', '20261101060000');
+  fs.mkdirSync(ingest, { recursive: true });
+  fs.writeFileSync(path.join(ingest, 'export_unprocessed_claims.csv'), 'video_id\nabc\n');
+  const at = new Date(Date.now() - 200 * DAY);
+  fs.utimesSync(path.join(base, 'claims-ingest'), at, at);
+
+  for (let i = 1; i <= 6; i++) makeRun(base, `2026110${i}120000`, 6 - i);
+  await pruneExportRuns({ baseDir: base, keep: 1 });
+
+  assert.ok(fs.existsSync(ingest), 'the ingest tree must survive however old it looks');
+  fs.rmSync(base, { recursive: true, force: true });
+});
+
+test('a run folder is recognised by name, anything else is left alone', () => {
+  process.env.EXPORT_FOLDER_NAME_FORMAT = 'MMM d yyyy hh:mm:ss a';
+  assert.ok(isRunFolder('20261106150055'), 'runDirName timestamps are run folders');
+  assert.ok(isRunFolder('Aug 12 2026 09:51:43 PM'), 'legacy Drive labels are run folders');
+  assert.ok(!isRunFolder('claims-ingest'), 'the ingest tree is not a run folder');
+  assert.ok(!isRunFolder('tmp'), 'nor is anything else someone drops in');
+  delete process.env.EXPORT_FOLDER_NAME_FORMAT;
 });
 
 test('pruning a missing exports dir is quiet, not an error', async () => {

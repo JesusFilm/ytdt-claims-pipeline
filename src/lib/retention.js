@@ -1,5 +1,6 @@
 const fs = require('fs').promises;
 const path = require('path');
+const { parse, isValid } = require('date-fns');
 
 // How many export run folders to keep. Each run writes an all_claims.csv of
 // roughly 235MB, and only the newest owned_videos.csv is ever read again
@@ -20,6 +21,23 @@ function uploadsDir() {
   return path.join(process.cwd(), 'data', 'uploads');
 }
 
+// data/exports holds more than run folders: the daily claims ingest writes
+// its own exports under data/exports/claims-ingest (claimsIngest.js), and
+// loose files sit there too. Only a folder whose name is a run timestamp is
+// ours to delete. The two shapes are runDirName's 14 digits and the legacy
+// Drive label, which resolveRunExportDir still falls back to.
+function isRunFolder(name) {
+  if (/^\d{14}$/.test(name)) return true;
+  if (!/\d/.test(name)) return false;
+  const legacyFormat = process.env.EXPORT_FOLDER_NAME_FORMAT || 'yyyyMMddHHmmss';
+  try {
+    return isValid(parse(name, legacyFormat, new Date()));
+  } catch {
+    return false;
+  }
+}
+
+
 // Delete all but the newest `keep` export run folders.
 //
 // Sorted by mtime rather than by name: resolveRunExportDir falls back to the
@@ -36,6 +54,7 @@ async function pruneExportRuns({ baseDir = exportsBaseDir(), keep = EXPORT_RUNS_
     const dirs = [];
     for (const entry of entries) {
       if (!entry.isDirectory()) continue;
+      if (!isRunFolder(entry.name)) continue;
       const full = path.join(baseDir, entry.name);
       if (protect && path.resolve(full) === path.resolve(protect)) continue;
       const stats = await fs.stat(full);
@@ -85,4 +104,4 @@ async function sweepUploads({ dir = uploadsDir(), maxAgeDays = UPLOAD_MAX_AGE_DA
   return deleted;
 }
 
-module.exports = { pruneExportRuns, sweepUploads, EXPORT_RUNS_KEPT, UPLOAD_MAX_AGE_DAYS };
+module.exports = { pruneExportRuns, sweepUploads, isRunFolder, EXPORT_RUNS_KEPT, UPLOAD_MAX_AGE_DAYS };
