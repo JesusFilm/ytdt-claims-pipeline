@@ -93,7 +93,17 @@ async function listExports(req, res) {
     // Build folder from run startTime (legacy-named run folders still resolve)
     const exportsDir = resolveRunExportDir(run.startTime);
 
-    const files = await fs.readdir(exportsDir);
+    // A run whose exports retention has pruned has no folder left. That is a
+    // run with no files, not a server error: the console builds its download
+    // links from this list, so an empty one renders an empty panel.
+    let files;
+    try {
+      files = await fs.readdir(exportsDir);
+    } catch (err) {
+      if (err.code === 'ENOENT') return res.json({ files: [] });
+      throw err;
+    }
+
     const csvFiles = files
       .filter(file => file.endsWith('.csv'))
       .map(async (file) => {

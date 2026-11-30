@@ -7,6 +7,7 @@ const { runPipeline, getPipelineStepNames } = require('./pipeline');
 const { connectToDatabase, closeConnection } = require('./database');
 const { isClaimsIngestRunning, startClaimsIngestScheduler } = require('./jobs/claimsIngest');
 const { startCollectorWatchScheduler } = require('./jobs/collectorWatch');
+const { sweepUploads } = require('./lib/retention');
 
 const upload = require('./middleware/upload');
 const { authenticateRequest } = require('./middleware/auth');
@@ -198,6 +199,11 @@ async function startServer() {
   startClaimsIngestScheduler();
   // Nothing inside YT-Validator can report a collector run that never started
   startCollectorWatchScheduler();
+
+  // Staging left by a run that died partway: the pending-run store deletes a
+  // file once its run is done, so anything still here is from a run that never
+  // got that far. Not awaited, since nothing below depends on it.
+  sweepUploads().catch(err => console.error('Upload sweep failed:', err));
 
   app.listen(PORT, () => {
     console.log(`API running on port ${PORT}`);
