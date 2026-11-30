@@ -8,6 +8,8 @@ const enrichML = require('./steps/enrich-ml');
 const uploadDrive = require('./steps/upload-drive');
 
 const { getDatabase } = require('./database');
+const { pruneExportRuns } = require('./lib/retention');
+const { resolveRunExportDir } = require('./lib/utils');
 const { ObjectId } = require('mongodb');
 const { intervalToDuration, formatDuration } = require('date-fns');
 
@@ -259,6 +261,12 @@ async function runPipeline(files, options = {}, existingRunId = null, triggeredB
     // Update DB - pipeline completed
     await syncRunState(runId, { duration: duration, results: context.outputs });
     console.log(`Pipeline completed in ${Math.round(duration / 1000)}s`);
+
+    // Housekeeping, after the run is recorded as done: the folder this run
+    // just wrote is protected, so it survives however small EXPORT_RUNS_KEPT
+    // is. pruneExportRuns swallows its own errors, so this cannot fail a run
+    // that has already succeeded.
+    await pruneExportRuns({ protect: resolveRunExportDir(context.startTime) });
 
     return {
       success: true,
