@@ -211,13 +211,19 @@ async function processVerdictFile(filePath, type, context) {
   // exist here, so the reference resolves to the outer table's column and the
   // check always passes — which is why that script reports none and this
   // reports some.
+  //
+  // It is also INT64, while the staging table's language_id is STRING, so the
+  // raw comparison fails on BigQuery with "uncomparable types STRING and
+  // INT64". Cast the view side rather than the staging side: language_id is
+  // free text in the uploads and CAST(... AS INT64) would error on anything
+  // non-numeric instead of reporting it as invalid.
   const [invalidLanguageIDs] = await bq.query({
     query: `
       SELECT v.video_id, v.language_id, c.channel_id
       FROM ${tableRef(tableName)} v
       LEFT JOIN ${tableRef(targetTable)} c ON c.video_id = v.video_id
       WHERE v.language_id NOT IN (
-        SELECT wess_language_id FROM ${coreTableRef('bi_view_media_language')}
+        SELECT CAST(wess_language_id AS STRING) FROM ${coreTableRef('bi_view_media_language')}
       )
       AND v.language_id IS NOT NULL
       AND v.language_id != '-'
@@ -279,7 +285,7 @@ async function writeBacklog(bq, type, targetTable, context) {
       SELECT v.video_id, v.language_id, v.channel_id
       FROM ${tableRef(targetTable)} v
       WHERE v.language_id NOT IN (
-        SELECT wess_language_id FROM ${coreTableRef('bi_view_media_language')})
+        SELECT CAST(wess_language_id AS STRING) FROM ${coreTableRef('bi_view_media_language')})
       AND v.language_id IS NOT NULL
       AND v.language_id != '-' AND v.language_id != ''
       ${ignoreChannel}
