@@ -28,6 +28,38 @@ async function processVerdicts(context) {
   }
 }
 
+// Shape the parsed CSV into insert rows, dropping any row with no video_id.
+//
+// Excel ends an export with an all-empty row (",,,,,,,"), and csv.parse reads
+// that as a row like any other. video_id is REQUIRED in the staging schema, so
+// a single stray line used to fail the whole run with "Required field video_id
+// cannot be null" and no clue which line it was. Every other column here
+// already turns an empty cell into null; this is the same courtesy for the one
+// column that cannot be null.
+function cleanVerdictRows(rows) {
+  const cleaned = [];
+  let dropped = 0;
+  for (const row of rows) {
+    const cleanedRow = cleanRow(row);
+    const videoId = (cleanedRow.video_id || '').trim();
+    if (!videoId) {
+      dropped++;
+      continue;
+    }
+    cleaned.push({
+      video_id: videoId,
+      verdict: cleanedRow.verdict || 'U',
+      media_component_id: cleanedRow.media_component_id === '' ? null : cleanedRow.media_component_id,
+      language_id: cleanedRow.language_id === '' ? null : cleanedRow.language_id,
+      wave: cleanedRow.wave || '0',
+      no_code: cleanedRow.no_code === '' ? null : cleanedRow.no_code,
+      is_edited: cleanedRow.is_edited === '' || cleanedRow.is_edited == null ? null : Number(cleanedRow.is_edited)
+    });
+  }
+  return { cleaned, dropped };
+}
+
+
 async function processVerdictFile(filePath, type, context) {
   const bq = getBigQueryClient();
   const dataset = getDataset();
@@ -59,18 +91,10 @@ async function processVerdictFile(filePath, type, context) {
   const rows = csv.parse(fileContent, { columns: true });
 
   // Clean data
-  const cleaned = rows.map(row => {
-    const cleanedRow = cleanRow(row);
-    return {
-      video_id: cleanedRow.video_id,
-      verdict: cleanedRow.verdict || 'U',
-      media_component_id: cleanedRow.media_component_id === '' ? null : cleanedRow.media_component_id,
-      language_id: cleanedRow.language_id === '' ? null : cleanedRow.language_id,
-      wave: cleanedRow.wave || '0',
-      no_code: cleanedRow.no_code === '' ? null : cleanedRow.no_code,
-      is_edited: cleanedRow.is_edited === '' || cleanedRow.is_edited == null ? null : Number(cleanedRow.is_edited)
-    };
-  });
+  const { cleaned, dropped } = cleanVerdictRows(rows);
+  if (dropped) {
+    console.log(`  ${dropped} row(s) had no video_id and were dropped`);
+  }
 
   // Insert via DML query (immediately available for MERGE, unlike streaming insert)
   const COLUMNS = ['video_id', 'verdict', 'media_component_id', 'language_id', 'wave', 'no_code', 'is_edited'];
@@ -308,3 +332,4 @@ function summarise(rows, column, examplesPerId = 3) {
 }
 
 module.exports = processVerdicts;
+module.exports.cleanVerdictRows = cleanVerdictRows;
