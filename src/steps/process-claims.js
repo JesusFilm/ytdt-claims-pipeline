@@ -5,6 +5,14 @@ const { cleanRow, toRegexp } = require('../lib/utils');
 const { getBigQueryClient, getDataset, getTable, tableRef, coreTableRef, escapeValue } = require('../lib/bigquery');
 
 
+// insertBatch writes every value into the SQL text, and BigQuery caps a query
+// at 1024K characters. A claim row runs to roughly 580 characters, so 5000 rows
+// built a 2.9MB query and the daily ingest failed outright: "The query is too
+// large (2906.36K characters ... maximum 1024.00K)". 1000 rows is about 580K,
+// which is what process-verdicts.js uses. If the row ever gets much wider, this
+// number has to come down with it.
+const BATCH_SIZE = 1000;
+
 async function processClaims(context, claimsSource) {
 
   const claims = context.files.claims?.[claimsSource];
@@ -44,7 +52,6 @@ async function processClaims(context, claimsSource) {
   });
 
   // Batch insert
-  const BATCH_SIZE = 5000;
   for (let i = 0; i < filtered.length; i += BATCH_SIZE) {
     const batch = filtered.slice(i, i + BATCH_SIZE);
     await insertBatch(bq, tableName, batch, schemaFields);
@@ -153,18 +160,24 @@ function parseCSV(filePath, keep) {
   });
 }
 
-async function insertBatch(bq, table, batch, schemaFields) {
-  if (batch.length === 0) return;
-
+// Split out so a test can measure the query against BigQuery's 1024K limit
+// without reaching BigQuery. See BATCH_SIZE above for why that matters.
+function buildInsertQuery(table, batch, schemaFields) {
   // A column the table does not have would fail the whole insert
   const columns = Object.keys(batch[0]).filter(col => schemaFields[col]);
   const values = batch.map(row =>
     `(${columns.map(col => escapeValue(row[col], schemaFields[col])).join(', ')})`
   ).join(',\n');
 
-  await bq.query({
-    query: `INSERT INTO ${tableRef(table)} (${columns.join(', ')}) VALUES ${values}`
-  });
+  return `INSERT INTO ${tableRef(table)} (${columns.join(', ')}) VALUES ${values}`;
+}
+
+async function insertBatch(bq, table, batch, schemaFields) {
+  if (batch.length === 0) return;
+
+  await bq.query({ query: buildInsertQuery(table, batch, schemaFields) });
 }
 
 module.exports = processClaims;
+module.exports.buildInsertQuery = buildInsertQuery;
+module.exports.BATCH_SIZE = BATCH_SIZE;
