@@ -4,7 +4,7 @@ const { createWriteStream } = require('fs');
 const { pipeline } = require('stream/promises');
 const { stringify } = require('csv-stringify');
 const { resolveRunExportDir } = require('../lib/utils');
-const { getBigQueryClient, tableRef } = require('../lib/bigquery');
+const { getBigQueryClient, dbtTableRef } = require('../lib/bigquery');
 const enrichUnprocessedClaims = require('../lib/enrichUnprocessedClaims');
 
 
@@ -58,7 +58,7 @@ async function exportViews(context) {
 // Straight to disk, a row at a time: export_all_claims runs to ~1.5M rows and
 // does not fit comfortably in memory.
 async function exportStreaming(bq, view, filePath) {
-  const [job] = await bq.createQueryJob({ query: `SELECT * FROM ${tableRef(view.name)}` });
+  const [job] = await bq.createQueryJob({ query: `SELECT * FROM ${dbtTableRef(view.name)}` });
 
   let rowCount = 0;
   const toPlain = async function* (source) {
@@ -84,7 +84,7 @@ async function exportStreaming(bq, view, filePath) {
 // the unprocessed claims only — the backlog waiting for a verdict, not the
 // whole table.
 async function exportEnriched(bq, view, filePath, options) {
-  const [rows] = await bq.query({ query: `SELECT * FROM ${tableRef(view.name)}` });
+  const [rows] = await bq.query({ query: `SELECT * FROM ${dbtTableRef(view.name)}` });
   if (rows.length === 0) return 0;
 
   const plainRows = rows.map(plainRow);

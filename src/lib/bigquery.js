@@ -9,6 +9,12 @@ function datasetId() {
 
 const BQ_CORE_DATASET = process.env.BQ_CORE_ANALYTICS_DATASET || 'core_analytics_views';
 
+// The dataset dbt publishes the export views into. Production is `prod`, built
+// by the prod dbt run. `dbt_tcarvalho` holds identical copies but is one
+// person's dev schema, so it is not a fallback: pointing production at it would
+// read whatever that person last built.
+const BQ_DBT_DATASET = process.env.BQ_DBT_DATASET || 'prod';
+
 
 let client = null;
 
@@ -41,6 +47,14 @@ function coreTableRef(tableName) {
   return `\`${projectId}.${BQ_CORE_DATASET}.${tableName}\``;
 }
 
+// The export views live in dbt's output dataset, not alongside the Airbyte
+// tables. On MySQL they sat in the same schema as everything else, so one
+// dataset name covered the lot; in BigQuery it does not.
+function dbtTableRef(tableName) {
+  const projectId = process.env.BQ_PROJECT_ID || 'jfp-data-warehouse';
+  return `\`${projectId}.${BQ_DBT_DATASET}.${tableName}\``;
+}
+
 // Escape a value for safe use in BQ SQL
 function escapeValue(val, bqType) {
   if (val === null || val === undefined || val === '') return 'NULL';
@@ -51,4 +65,4 @@ function escapeValue(val, bqType) {
   return `'${str}'`;
 }
 
-module.exports = { getBigQueryClient, datasetId, getDataset, getTable, tableRef, coreTableRef, escapeValue };
+module.exports = { getBigQueryClient, datasetId, getDataset, getTable, tableRef, coreTableRef, dbtTableRef, escapeValue };
