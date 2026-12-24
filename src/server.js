@@ -18,13 +18,16 @@ const { handleMLWebhook } = require('./controllers/statusController')
 
 const { createApiRoutes } = require('./routes/api');
 const { createAuthRoutes } = require('./routes/auth');
+const { createSlackRoutes } = require('./routes/slack');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
 
 // Middleware
 app.use(cors());
-app.use(express.urlencoded({ extended: true })); 
+// Slack verifies the original request bytes before the general body parsers run.
+app.use('/api/slack', createSlackRoutes(slackController));
+app.use(express.urlencoded({ extended: true }));
 app.use(express.json());
 
 
@@ -163,11 +166,6 @@ app.use('/monitor', express.static(path.join(__dirname, '..', 'public'), { index
 // Mount public routes (server-to-server callback, health check)
 app.post('/api/ml-webhook', handleMLWebhook);
 app.get('/api/health', getHealth);
-
-// Slack routes (no auth — verified by signing secret instead)
-app.post('/api/slack/interactions', slackController.handleInteraction);
-app.post('/api/slack/events',       slackController.handleEvent);
-app.post('/api/slack/commands',     slackController.handleSlashCommand);
 
 // Mount & Protect API routes
 app.use('/api/auth', createAuthRoutes());

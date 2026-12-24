@@ -3,6 +3,7 @@ const { formatTimestamp } = require('../lib/utils');
 const axios = require('axios');
 const fs = require('fs');
 const path = require('path');
+const { downloadSlackFile } = require('../lib/slackFiles');
 const { getDatabase } = require('../database');
 const { runPipeline, getCurrentPipelineStatus } = require('../pipeline');
 const { STEPS, getSession, createSession, updateSession, deleteSession, currentStep, stepCount } = require('../lib/slackSession');
@@ -11,7 +12,6 @@ const { ownedVideoIds, identifyCsv } = require('../lib/verdictFiles');
 const { isClaimsIngestRunning, COLLECTION: INGEST_COLLECTION } = require('../jobs/claimsIngest');
 
 
-const SLACK_SIGNING_SECRET = process.env.SLACK_SIGNING_SECRET;
 const SLACK_BOT_TOKEN = process.env.SLACK_BOT_TOKEN;
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
@@ -104,26 +104,6 @@ function confirmBlock(session) {
       ],
     },
   ];
-}
-
-async function downloadSlackFile(url, destPath) {
-  const response = await axios.get(url, {
-    headers: { Authorization: `Bearer ${SLACK_BOT_TOKEN}` },
-    responseType: 'stream',
-    maxRedirects: 5,
-  });
-
-  const contentType = response.headers['content-type'] || '';
-  if (contentType.includes('text/html')) {
-    throw new Error('Slack returned HTML instead of file content — check bot permissions');
-  }
-
-  await new Promise((resolve, reject) => {
-    const writer = fs.createWriteStream(destPath);
-    response.data.pipe(writer);
-    writer.on('finish', resolve);
-    writer.on('error', reject);
-  });
 }
 
 function stagedSources(pendingRun) {
@@ -323,10 +303,6 @@ async function handleFileMessage(event) {
 // ─── Interactions (buttons) ───────────────────────────────────────────────────
 
 async function handleInteraction(req, res) {
-  if (!SLACK_SIGNING_SECRET) {
-    return res.status(500).json({ error: 'Slack not configured' });
-  }
-
   const payload = JSON.parse(req.body.payload);
   const action = payload.actions[0];
   const userId = payload.user.id;
