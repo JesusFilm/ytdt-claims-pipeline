@@ -106,14 +106,22 @@ node scripts/test-collector-watch.js
    - `channels:history`
    - `groups:history`
 
-### 3. Enable Interactivity
+### 3. Configure the signing secret
+
+In **Basic Information** → **App Credentials**, locate the **Signing Secret**.
+Set `SLACK_SIGNING_SECRET` on the server before enabling callbacks, including
+URL verification. Keep the server clock synchronized and preserve the original
+request body through any proxy. Events, slash commands and interactions require
+a Slack signature and a timestamp within five minutes of server time.
+
+### 4. Enable Interactivity
 
 1. Navigate to **Interactivity & Shortcuts**
 2. Turn on **Interactivity**
 3. Set **Request URL**: `https://<backend-url>/api/slack/interactions`
 4. Click **Save Changes**
 
-### 4. Enable Events API
+### 5. Enable Events API
 
 1. Navigate to **Event Subscriptions**
 2. Turn on **Enable Events**
@@ -123,7 +131,7 @@ node scripts/test-collector-watch.js
    - `message.groups` (private channels)
 5. Click **Save Changes**
 
-### 5. Create Slash Command
+### 6. Create Slash Command
 
 1. Navigate to **Slash Commands**
 2. Click **Create New Command**
@@ -133,17 +141,12 @@ node scripts/test-collector-watch.js
    - Short Description: `Upload verdicts and run the pipeline`
 4. Click **Save**
 
-### 6. Install App to Workspace
+### 7. Install App to Workspace
 
 1. Navigate to **Install App**
 2. Click **Install to Workspace**
 3. Authorize the app
 4. Copy the **Bot User OAuth Token** (starts with `xoxb-`)
-
-### 7. Get Signing Secret
-
-1. Navigate to **Basic Information**
-2. Under **App Credentials**, copy the **Signing Secret**
 
 ### 8. Configure Environment Variables
 
@@ -155,6 +158,9 @@ SLACK_SIGNING_SECRET=your-signing-secret-here
 SLACK_CHANNEL=#ytdt-pipeline
 ```
 
+Both guided uploads and files dropped into a channel require a direct HTTPS
+download from `files.slack.com`. Redirects are disabled.
+
 ### 9. Invite Bot to Channel
 
 In Slack, go to your target channel and type:
@@ -163,6 +169,11 @@ In Slack, go to your target channel and type:
 ```
 
 ## Testing
+
+**Offline callback and file checks**
+```shell
+node --test scripts/test-slack-callbacks.js scripts/test-slack-files.js
+```
 
 **Test bot can post:**
 ```shell
