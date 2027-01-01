@@ -16,11 +16,11 @@ write_files:
     # unset; without it a clone yields ~130-byte pointer stubs instead of files.
     DEBIAN_FRONTEND=noninteractive apt-get install -y nginx certbot python3-certbot-nginx wget curl git git-lfs p7zip-full
     
-    # Install Node.js v20
-    echo "Installing Node.js v20..."
-    curl -fsSL https://deb.nodesource.com/setup_20.x | bash -
+    # Use the supported Node 22 line and reject builds without the Brotli fix.
+    echo "Installing Node.js v22..."
+    curl -fsSL https://deb.nodesource.com/setup_22.x | bash -
     DEBIAN_FRONTEND=noninteractive apt-get install -y nodejs
-    node --version
+    node -e 'const [major, minor, patch] = process.versions.node.split(".").map(Number); if (major !== 22 || minor < 23 || (minor === 23 && patch < 4)) throw Error("Expected Node.js 22.23.4 or newer on the 22.x line"); console.log(process.version)'
     npm --version
     
     # Install Miniconda
