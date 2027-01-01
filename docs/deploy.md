@@ -13,7 +13,7 @@ The deploy script (`infrastructure/gcp/deploy.sh`):
 
 The VM provisioning (`cloud-config.yaml`):
 
-1. Installs dependencies: Node.js v20, Nginx, Miniconda, git-lfs
+1. Installs Node.js 22.x (at least 22.23.4), Nginx, Miniconda and git-lfs
 2. Downloads and extracts ytdt-claims-pipeline source from GCS
 3. Runs `npm ci`
 4. Clones YT-Validator repo and creates conda environment
@@ -95,6 +95,38 @@ export YT_VALIDATOR_BRANCH="ML-Pipeline"
 > [its runbook](https://github.com/matthew-jf/YT-Validator/blob/ML-Pipeline/docs/deploy.md#update-the-service-on-a-running-vm)
 > instead.
 
+## Upgrade Node.js on an existing VM
+
+Neither a code pull nor a repeat deploy updates the system runtime. For VMs
+still on Node 20 or an older Node 22 patch, schedule a maintenance window
+when no jobs are running. Connect with
+`gcloud compute ssh ytdt-claims --zone=us-east1-b` and run the following in
+Bash on the VM. Reinstall dependencies even if the lockfile is unchanged.
+
+```bash
+(
+  set -euo pipefail
+  cd /opt/ytdt-claims-pipeline
+  curl -fsSL https://deb.nodesource.com/setup_22.x | sudo bash -
+  sudo apt-get install -y nodejs
+  sudo node -e '
+    const [major, minor, patch] = process.versions.node.split(".").map(Number)
+    if (major !== 22 || minor < 23 || (minor === 23 && patch < 4)) {
+      throw Error("Expected Node.js 22.23.4 or newer on the 22.x line")
+    }
+    console.log(process.version)
+  '
+  sudo npm ci
+  sudo systemctl restart ytdt-claims-pipeline
+  curl --fail --retry 10 --retry-connrefused --retry-delay 2 \
+    --write-out '\nHTTP %{http_code}\n' http://localhost:3000/api/health
+)
+```
+
+Confirm the printed version is at least 22.23.4 on the 22.x line and the
+health check returns HTTP 200 before resuming jobs. If startup fails, check
+`sudo journalctl -u ytdt-claims-pipeline -n 100 --no-pager`.
+
 ## Branches and mirroring
 
 `main` is the trunk and feature branches PR into it; `dev` was retired on 2026-09-16.
@@ -102,7 +134,8 @@ Keep `legacy/typescript-rewrite-2025`, the archive of the old `main` and its sta
 TypeScript/ESM rewrite. `feat/export-views-bigquery` is spent: the BigQuery migration
 landed on `main` instead, rebuilt there rather than merged.
 
-The VM tracks `main`. To ship merged work without re-provisioning:
+The VM tracks `main`. Complete the [one-time Node.js upgrade](#upgrade-nodejs-on-an-existing-vm)
+on older VMs before using the routine update below.
 
 ```shell
 gcloud compute ssh ytdt-claims --zone=us-east1-b
